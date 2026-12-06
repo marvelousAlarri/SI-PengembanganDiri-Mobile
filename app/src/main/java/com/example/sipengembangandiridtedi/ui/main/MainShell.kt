@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -18,19 +20,28 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.sipengembangandiridtedi.data.FakeData
-import com.example.sipengembangandiridtedi.data.Notifikasi
 import com.example.sipengembangandiridtedi.ui.beranda.BerandaScreen
+import com.example.sipengembangandiridtedi.ui.beranda.BerandaViewModel
+import com.example.sipengembangandiridtedi.ui.common.UiState
 import com.example.sipengembangandiridtedi.ui.components.AppBottomBar
+import com.example.sipengembangandiridtedi.ui.components.ErrorView
 import com.example.sipengembangandiridtedi.ui.components.FabBuatPengajuan
+import com.example.sipengembangandiridtedi.ui.components.LoadingView
 import com.example.sipengembangandiridtedi.ui.components.MainTab
 import com.example.sipengembangandiridtedi.ui.components.ProfileBottomSheet
 import com.example.sipengembangandiridtedi.ui.detail.DetailPengajuanScreen
+import com.example.sipengembangandiridtedi.ui.detail.DetailPengajuanViewModel
 import com.example.sipengembangandiridtedi.ui.form.FormMode
 import com.example.sipengembangandiridtedi.ui.form.FormPengajuanScreen
+import com.example.sipengembangandiridtedi.ui.form.FormPengajuanViewModel
 import com.example.sipengembangandiridtedi.ui.notifikasi.NotifikasiScreen
+import com.example.sipengembangandiridtedi.ui.notifikasi.NotifikasiViewModel
 import com.example.sipengembangandiridtedi.ui.panduan.PanduanScreen
+import com.example.sipengembangandiridtedi.ui.panduan.PanduanViewModel
 import com.example.sipengembangandiridtedi.ui.pengajuan.PengajuanScreen
+import com.example.sipengembangandiridtedi.ui.pengajuan.PengajuanViewModel
 import com.example.sipengembangandiridtedi.ui.riwayat.RiwayatScreen
+import com.example.sipengembangandiridtedi.ui.riwayat.RiwayatViewModel
 import com.example.sipengembangandiridtedi.ui.theme.Dt
 
 /** Rute tambahan di dalam MainShell (di luar 4 tab). */
@@ -49,7 +60,8 @@ private object ShellRoute {
 /**
  * Kerangka halaman dosen: 4 tab (Beranda, Pengajuan, Riwayat, Panduan) + bottom bar + FAB,
  * ditambah layar Notifikasi, Detail Pengajuan, dan Form (Buat / Draf / Edit).
- * Panggil dari AppNavHost setelah login berhasil.
+ * Menggunakan ViewModel per layar dengan tiga keadaan: Loading, Success, Error.
+ * Menggunakan collectAsStateWithLifecycle untuk mengamati StateFlow dengan aman.
  */
 @Composable
 fun MainShell(onLogout: () -> Unit) {
@@ -57,15 +69,14 @@ fun MainShell(onLogout: () -> Unit) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     var showProfile by remember { mutableStateOf(false) }
-    val profil = FakeData.profil          // TODO API: GET /api/me
 
-    // Notifikasi disimpan di state supaya tombol "tandai dibaca" langsung terlihat.
-    // TODO API: belum ada endpoint notifikasi di backend.
-    val notifikasi = remember { mutableStateListOf<Notifikasi>().apply { addAll(FakeData.notifikasi) } }
-    val notifCount = notifikasi.count { !it.dibaca }
+    // Observe Shared Notifikasi ViewModel so badge lonceng stays in sync
+    val notifViewModel: NotifikasiViewModel = viewModel()
+    val notifState by notifViewModel.uiState.collectAsStateWithLifecycle()
+    val notifikasiDaftar = (notifState as? UiState.Success)?.data?.list ?: emptyList()
+    val notifCount = notifikasiDaftar.count { !it.dibaca }
 
-    // Tab yang menyala di bottom bar: Detail dianggap bagian dari Riwayat, Notifikasi tidak menyalakan tab.
-    val tabAktif = MainTab.values().firstOrNull { it.route == route }
+    val tabAktif = MainTab.entries.firstOrNull { it.route == route }
     val tabSorot = tabAktif ?: if (route == ShellRoute.Detail) MainTab.Riwayat else null
     val tampilkanBottomBar = route?.startsWith("form") != true
 
@@ -99,60 +110,98 @@ fun MainShell(onLogout: () -> Unit) {
         ) {
             /* ------------------------------ 4 tab ------------------------------ */
             composable(MainTab.Beranda.route) {
-                BerandaScreen(
-                    profil = profil,
-                    notifCount = notifCount,
-                    onBell = { bukaNotifikasi() },
-                    onAvatar = { showProfile = true },
-                    onLihatSemua = { goTab(MainTab.Riwayat) },
-                    onItemClick = { bukaDetail(it) }
-                )
+                val vm: BerandaViewModel = viewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadData() })
+                    is UiState.Success -> {
+                        BerandaScreen(
+                            profil = s.data.profil,
+                            dana = s.data.dana,
+                            ringkasan = s.data.riwayatSingkat,
+                            pengajuanAktif = s.data.pengajuanAktif,
+                            notifCount = notifCount,
+                            onBell = { bukaNotifikasi() },
+                            onAvatar = { showProfile = true },
+                            onLihatSemua = { goTab(MainTab.Riwayat) },
+                            onItemClick = { bukaDetail(it) }
+                        )
+                    }
+                }
             }
             composable(MainTab.Pengajuan.route) {
-                PengajuanScreen(
-                    profil = profil,
-                    notifCount = notifCount,
-                    onBell = { bukaNotifikasi() },
-                    onAvatar = { showProfile = true },
-                    onLanjutkanDraf = { nav.navigate(ShellRoute.formDraf(it)) }
-                )
+                val vm: PengajuanViewModel = viewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadData() })
+                    is UiState.Success -> {
+                        PengajuanScreen(
+                            profil = s.data.profil,
+                            notifCount = notifCount,
+                            onBell = { bukaNotifikasi() },
+                            onAvatar = { showProfile = true },
+                            onLanjutkanDraf = { nav.navigate(ShellRoute.formDraf(it)) }
+                        )
+                    }
+                }
             }
             composable(MainTab.Riwayat.route) {
-                RiwayatScreen(
-                    profil = profil,
-                    notifCount = notifCount,
-                    onBell = { bukaNotifikasi() },
-                    onAvatar = { showProfile = true },
-                    onDetail = { bukaDetail(it) }
-                )
+                val vm: RiwayatViewModel = viewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadData() })
+                    is UiState.Success -> {
+                        RiwayatScreen(
+                            profil = s.data.profil,
+                            data = s.data.riwayatList,
+                            notifCount = notifCount,
+                            onBell = { bukaNotifikasi() },
+                            onAvatar = { showProfile = true },
+                            onDetail = { bukaDetail(it) }
+                        )
+                    }
+                }
             }
             composable(MainTab.Panduan.route) {
-                PanduanScreen(
-                    profil = profil,
-                    notifCount = notifCount,
-                    onBell = { bukaNotifikasi() },
-                    onAvatar = { showProfile = true }
-                )
+                val vm: PanduanViewModel = viewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadData() })
+                    is UiState.Success -> {
+                        PanduanScreen(
+                            profil = s.data.profil,
+                            jenisKegiatan = s.data.jenisKegiatan,
+                            faq = s.data.faq,
+                            notifCount = notifCount,
+                            onBell = { bukaNotifikasi() },
+                            onAvatar = { showProfile = true }
+                        )
+                    }
+                }
             }
 
             /* --------------------------- layar tambahan --------------------------- */
             composable(ShellRoute.Notifikasi) {
-                NotifikasiScreen(
-                    daftar = notifikasi,
-                    profil = profil,
-                    onBack = { nav.popBackStack() },
-                    onAvatar = { showProfile = true },
-                    onTandaiDibaca = { id ->
-                        val i = notifikasi.indexOfFirst { it.id == id }
-                        if (i >= 0) notifikasi[i] = notifikasi[i].copy(dibaca = true)
-                    },
-                    onTandaiSemua = {
-                        notifikasi.indices.forEach { i ->
-                            if (!notifikasi[i].dibaca) notifikasi[i] = notifikasi[i].copy(dibaca = true)
-                        }
-                    },
-                    onOpenPengajuan = { bukaDetail(it) }
-                )
+                val state by notifViewModel.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { notifViewModel.loadData() })
+                    is UiState.Success -> {
+                        NotifikasiScreen(
+                            daftar = s.data.list,
+                            profil = s.data.profil,
+                            onBack = { nav.popBackStack() },
+                            onAvatar = { showProfile = true },
+                            onTandaiDibaca = { id -> notifViewModel.tandaiDibaca(id) },
+                            onTandaiSemua = { notifViewModel.tandaiDibaca(null) },
+                            onOpenPengajuan = { bukaDetail(it) }
+                        )
+                    }
+                }
             }
 
             composable(
@@ -160,27 +209,42 @@ fun MainShell(onLogout: () -> Unit) {
                 arguments = listOf(navArgument("id") { type = NavType.IntType })
             ) { e ->
                 val id = e.arguments?.getInt("id") ?: -1
-                val detail = FakeData.detail(id)      // TODO API: GET /api/submissions/{id}
-                if (detail != null) {
-                    DetailPengajuanScreen(
-                        detail = detail,
-                        profil = profil,
-                        notifCount = notifCount,
-                        onBack = { nav.popBackStack() },
-                        onBell = { bukaNotifikasi() },
-                        onAvatar = { showProfile = true },
-                        onEdit = { nav.navigate(ShellRoute.formEdit(id)) }
-                    )
+                val vm: DetailPengajuanViewModel = viewModel()
+                LaunchedEffect(id) { vm.loadDetail(id) }
+
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadDetail(id) })
+                    is UiState.Success -> {
+                        DetailPengajuanScreen(
+                            detail = s.data.detail,
+                            profil = s.data.profil,
+                            notifCount = notifCount,
+                            onBack = { nav.popBackStack() },
+                            onBell = { bukaNotifikasi() },
+                            onAvatar = { showProfile = true },
+                            onEdit = { nav.navigate(ShellRoute.formEdit(id)) }
+                        )
+                    }
                 }
             }
 
             composable(ShellRoute.FormBuat) {
-                FormPengajuanScreen(
-                    mode = FormMode.BUAT,
-                    profil = profil,
-                    onClose = { nav.popBackStack() },
-                    onSubmit = { goTab(MainTab.Riwayat) }
-                )
+                val vm: FormPengajuanViewModel = viewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadData() })
+                    is UiState.Success -> {
+                        FormPengajuanScreen(
+                            mode = FormMode.BUAT,
+                            profil = s.data.profil,
+                            onClose = { nav.popBackStack() },
+                            onSubmit = { goTab(MainTab.Riwayat) }
+                        )
+                    }
+                }
             }
 
             composable(
@@ -188,13 +252,21 @@ fun MainShell(onLogout: () -> Unit) {
                 arguments = listOf(navArgument("id") { type = NavType.IntType })
             ) { e ->
                 val id = e.arguments?.getInt("id") ?: -1
-                FormPengajuanScreen(
-                    mode = FormMode.DRAF,
-                    profil = profil,
-                    awal = FakeData.draf.firstOrNull { it.id == id },
-                    onClose = { nav.popBackStack() },
-                    onSubmit = { goTab(MainTab.Riwayat) }
-                )
+                val vm: FormPengajuanViewModel = viewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadData() })
+                    is UiState.Success -> {
+                        FormPengajuanScreen(
+                            mode = FormMode.DRAF,
+                            profil = s.data.profil,
+                            awal = FakeData.draf.firstOrNull { it.id == id },
+                            onClose = { nav.popBackStack() },
+                            onSubmit = { goTab(MainTab.Riwayat) }
+                        )
+                    }
+                }
             }
 
             composable(
@@ -202,20 +274,29 @@ fun MainShell(onLogout: () -> Unit) {
                 arguments = listOf(navArgument("id") { type = NavType.IntType })
             ) { e ->
                 val id = e.arguments?.getInt("id") ?: -1
-                FormPengajuanScreen(
-                    mode = FormMode.EDIT,
-                    profil = profil,
-                    awal = FakeData.riwayat.firstOrNull { it.id == id },
-                    onClose = { nav.popBackStack() },
-                    onSubmit = { goTab(MainTab.Riwayat) }
-                )
+                val vm: FormPengajuanViewModel = viewModel()
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                when (val s = state) {
+                    is UiState.Loading -> LoadingView()
+                    is UiState.Error -> ErrorView(message = s.message, onRetry = { vm.loadData() })
+                    is UiState.Success -> {
+                        FormPengajuanScreen(
+                            mode = FormMode.EDIT,
+                            profil = s.data.profil,
+                            awal = FakeData.riwayat.firstOrNull { it.id == id },
+                            onClose = { nav.popBackStack() },
+                            onSubmit = { goTab(MainTab.Riwayat) }
+                        )
+                    }
+                }
             }
         }
     }
 
+    val profilDua = (notifState as? UiState.Success)?.data?.profil ?: FakeData.profil
     if (showProfile) {
         ProfileBottomSheet(
-            profil = profil,
+            profil = profilDua,
             onDismiss = { showProfile = false },
             onLogout = {
                 showProfile = false
