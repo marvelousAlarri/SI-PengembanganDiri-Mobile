@@ -28,12 +28,14 @@ fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     containerColor: Color = BluePrimary,
     shape: Shape = RoundedCornerShape(14.dp),
     trailingIcon: ImageVector? = null,
 ) {
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.height(52.dp),
         shape = shape,
         colors = ButtonDefaults.buttonColors(

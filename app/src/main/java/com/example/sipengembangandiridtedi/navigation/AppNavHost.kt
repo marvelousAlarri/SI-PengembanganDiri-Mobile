@@ -1,11 +1,13 @@
 package com.example.sipengembangandiridtedi.navigation
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.example.sipengembangandiridtedi.ui.main.MainShell
+import androidx.navigation.navArgument
 import com.example.sipengembangandiridtedi.ui.screens.landing.LandingScreen
 import com.example.sipengembangandiridtedi.ui.screens.login.LoginScreen
 import com.example.sipengembangandiridtedi.ui.screens.otp.OtpScreen
@@ -16,17 +18,18 @@ sealed class Route(val path: String) {
     data object Landing : Route("landing")
     data object Login : Route("login")
     data object Register : Route("register")
-    data object ResetPassword : Route("reset_password")
-    data object Main : Route("main")
-
-    // from = "register" atau "forgot"
-    data object Otp : Route("otp/{from}") {
-        fun create(from: String) = "otp/$from"
+    data object Otp : Route("otp")
+    data object ResetPassword : Route("reset_password/{email}/{token}") {
+        fun create(email: String, token: String) =
+            "reset_password/${Uri.encode(email)}/${Uri.encode(token)}"
     }
 }
 
 @Composable
-fun AppNavHost(navController: NavHostController = rememberNavController()) {
+fun AppNavHost(
+    onAuthSuccess: () -> Unit,
+    navController: NavHostController = rememberNavController(),
+) {
     NavHost(navController = navController, startDestination = Route.Landing.path) {
 
         composable(Route.Landing.path) {
@@ -39,14 +42,8 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             LoginScreen(
                 onBack = { navController.popBackStack() },
                 onRegister = { navController.navigate(Route.Register.path) },
-                onForgot = { navController.navigate(Route.Otp.create("forgot")) },
-                onSuccess = {
-                    navController.navigate(Route.Main.path) {
-                        // hapus Landing + Login dari back stack, supaya Back tidak kembali ke login
-                        popUpTo(Route.Landing.path) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                },
+                onForgot = { navController.navigate(Route.Otp.path) },
+                onSuccess = onAuthSuccess,
             )
         }
 
@@ -54,40 +51,31 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             RegisterScreen(
                 onBack = { navController.popBackStack() },
                 onLogin = { navController.popBackStack() },
-                onRegistered = { navController.navigate(Route.Otp.create("register")) },
+                onRegistered = onAuthSuccess,
             )
         }
 
-        composable(Route.Otp.path) { entry ->
-            val from = entry.arguments?.getString("from")
-
+        composable(Route.Otp.path) {
             OtpScreen(
                 onBack = { navController.popBackStack() },
-                onConfirmed = {
-                    if (from == "forgot") {
-                        navController.navigate(Route.ResetPassword.path)
-                    } else {
-                        navController.navigate(Route.Login.path) {
-                            popUpTo(Route.Landing.path)
-                        }
-                    }
+                onConfirmed = { email, resetToken ->
+                    navController.navigate(Route.ResetPassword.create(email, resetToken))
                 },
             )
         }
 
-        composable(Route.Main.path) {
-            MainShell(
-                onLogout = {
-                    // kembali ke Login, dan kosongkan semua riwayat layar sebelumnya
-                    navController.navigate(Route.Login.path) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
-            )
-        }
-
-        composable(Route.ResetPassword.path) {
+        composable(
+            route = Route.ResetPassword.path,
+            arguments = listOf(
+                navArgument("email") { type = NavType.StringType },
+                navArgument("token") { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val email = Uri.decode(entry.arguments?.getString("email").orEmpty())
+            val token = Uri.decode(entry.arguments?.getString("token").orEmpty())
             ResetPasswordScreen(
+                email = email,
+                resetToken = token,
                 onBack = { navController.popBackStack() },
                 onDone = {
                     navController.navigate(Route.Login.path) {

@@ -127,9 +127,18 @@ fun BerandaScreen(
             }
             item {
                 Column(Modifier.fillMaxWidth().dtCard(16.dp)) {
-                    ringkasan.forEachIndexed { i, p ->
-                        if (i > 0) DtDivider(Modifier.padding(horizontal = 16.dp))
-                        RingkasanRow(p) { onItemClick(p.id) }
+                    if (ringkasan.isEmpty()) {
+                        Text(
+                            "Belum ada pengajuan.",
+                            color = Dt.TextMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else {
+                        ringkasan.forEachIndexed { i, p ->
+                            if (i > 0) DtDivider(Modifier.padding(horizontal = 16.dp))
+                            RingkasanRow(p) { onItemClick(p.id) }
+                        }
                     }
                 }
             }

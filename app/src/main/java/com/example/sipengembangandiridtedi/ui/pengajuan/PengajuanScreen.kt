@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,23 +44,25 @@ private const val SEMUA_JENIS = "Semua Jenis Kegiatan"
 @Composable
 fun PengajuanScreen(
     profil: Profil = FakeData.profil,
-    notifCount: Int = FakeData.notifBelumDibaca,
+    draf: List<Pengajuan> = emptyList(),
+    kategoriOptions: List<String> = FakeData.jenisKegiatan.map { it.nama },
+    notifCount: Int = 0,
     onBell: () -> Unit = {},
     onAvatar: () -> Unit = {},
-    onLanjutkanDraf: (Int) -> Unit = {}
+    onLanjutkanDraf: (Int) -> Unit = {},
+    onHapusDraf: (Int) -> Unit = {},
 ) {
-    // TODO API: draf belum ada di API backend, jadi disimpan lokal (dummy).
-    val draf = remember { mutableStateListOf<Pengajuan>().apply { addAll(FakeData.draf) } }
     var query by remember { mutableStateOf("") }
     var jenis by remember { mutableStateOf(SEMUA_JENIS) }
 
     val hasil = draf.filter { p ->
         val digits = query.filter { it.isDigit() }
         val cocokQuery = query.isBlank() ||
-                p.judul.contains(query, ignoreCase = true) ||
-                p.tanggal.contains(query, ignoreCase = true) ||
-                (digits.isNotEmpty() && p.nominalDiajukan.toString().contains(digits))
-        val cocokJenis = jenis == SEMUA_JENIS || p.kategori == jenis
+            p.judul.contains(query, ignoreCase = true) ||
+            p.tanggal.contains(query, ignoreCase = true) ||
+            p.deskripsi.contains(query, ignoreCase = true) ||
+            (digits.isNotEmpty() && p.nominalDiajukan.toString().contains(digits))
+        val cocokJenis = jenis == SEMUA_JENIS || p.kategori.equals(jenis, ignoreCase = true)
         cocokQuery && cocokJenis
     }
 
@@ -82,7 +83,7 @@ fun PengajuanScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Pengajuan Saya", color = Dt.TextMain, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
-                        "Lihat dan kelola seluruh pengajuan dana pengembangan diri Anda di sini.",
+                        "Kelola draf lokal (tersimpan di perangkat) atau tekan Buat Pengajuan untuk mengirim usulan baru.",
                         color = Dt.TextMuted,
                         fontSize = 14.sp
                     )
@@ -92,23 +93,42 @@ fun PengajuanScreen(
             item {
                 FilterPill(
                     selected = jenis,
-                    options = listOf(SEMUA_JENIS) + FakeData.jenisKegiatan.map { it.nama },
+                    options = listOf(SEMUA_JENIS) + kategoriOptions,
                     onSelect = { jenis = it }
                 )
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Draf Pengajuan", color = Dt.TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Draf Pengajuan (Lokal)", color = Dt.TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(8.dp))
-                    CountBadge("${draf.size} draft")
+                    CountBadge("${draf.size} draf")
                 }
             }
-            items(hasil, key = { it.id }) { p ->
-                DrafCard(
-                    p = p,
-                    onLanjut = { onLanjutkanDraf(p.id) },
-                    onHapus = { draf.removeAll { it.id == p.id } }
-                )
+            if (hasil.isEmpty()) {
+                item {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .dtCard(16.dp)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (draf.isEmpty()) "Belum ada draf tersimpan di perangkat.\nTekan tombol \"Buat Pengajuan\" untuk membuat atau menyimpan draf."
+                            else "Tidak ada draf yang cocok dengan filter.",
+                            color = Dt.TextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
+                items(hasil, key = { it.id }) { p ->
+                    DrafCard(
+                        p = p,
+                        onLanjut = { onLanjutkanDraf(p.id) },
+                        onHapus = { onHapusDraf(p.id) }
+                    )
+                }
             }
         }
     }
@@ -133,10 +153,10 @@ private fun DrafCard(p: Pengajuan, onLanjut: () -> Unit, onHapus: () -> Unit) {
         Text(p.nominalDiajukan.toRupiah(), color = Dt.TextMain, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
         Spacer(Modifier.padding(top = 6.dp))
         Text(
-            p.deskripsi,
+            p.deskripsi.ifBlank { "-" },
             color = Dt.TextMuted,
             fontSize = 12.sp,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.padding(top = 10.dp))
@@ -165,5 +185,5 @@ private fun DrafCard(p: Pengajuan, onLanjut: () -> Unit, onHapus: () -> Unit) {
 @Preview(showBackground = true, widthDp = 412, heightDp = 915)
 @Composable
 private fun PengajuanPreview() {
-    PengajuanScreen()
+    PengajuanScreen(draf = FakeData.draf)
 }

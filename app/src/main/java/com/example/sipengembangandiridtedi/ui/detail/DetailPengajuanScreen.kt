@@ -4,20 +4,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,18 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.sipengembangandiridtedi.data.BannerInfo
-import com.example.sipengembangandiridtedi.data.BannerTipe
-import com.example.sipengembangandiridtedi.data.DetailPengajuan
-import com.example.sipengembangandiridtedi.data.DetailVarian
-import com.example.sipengembangandiridtedi.data.FakeData
 import com.example.sipengembangandiridtedi.data.Profil
 import com.example.sipengembangandiridtedi.data.StatusPengajuan
-import com.example.sipengembangandiridtedi.data.Tahap
-import com.example.sipengembangandiridtedi.data.TahapStatus
+import com.example.sipengembangandiridtedi.data.remote.SubmissionDto
 import com.example.sipengembangandiridtedi.ui.components.AppTopBar
 import com.example.sipengembangandiridtedi.ui.components.DtDivider
 import com.example.sipengembangandiridtedi.ui.components.PrimaryButton
@@ -45,22 +37,29 @@ import com.example.sipengembangandiridtedi.ui.components.StatusChip
 import com.example.sipengembangandiridtedi.ui.components.dtCard
 import com.example.sipengembangandiridtedi.ui.theme.Dt
 import com.example.sipengembangandiridtedi.ui.theme.DtIcons
+import com.example.sipengembangandiridtedi.util.formatIsoTanggal
 import com.example.sipengembangandiridtedi.util.inisial
+import com.example.sipengembangandiridtedi.util.prodiLabel
 import com.example.sipengembangandiridtedi.util.toRupiah
+import kotlin.math.roundToLong
 
 @Composable
 fun DetailPengajuanScreen(
-    detail: DetailPengajuan,
-    profil: Profil = FakeData.profil,
-    notifCount: Int = FakeData.notifBelumDibaca,
+    submission: SubmissionDto?,
+    profil: Profil,
+    loading: Boolean = false,
+    error: String? = null,
+    notifCount: Int = 0,
     onBack: () -> Unit = {},
     onBell: () -> Unit = {},
     onAvatar: () -> Unit = {},
-    onEdit: () -> Unit = {}
+    onEdit: () -> Unit = {},
 ) {
-    val p = detail.pengajuan
-
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Dt.Bg)
+    ) {
         AppTopBar(
             title = "Detail Pengajuan",
             showBack = true,
@@ -68,203 +67,218 @@ fun DetailPengajuanScreen(
             notifCount = notifCount,
             initials = profil.nama.inisial(),
             onBell = onBell,
-            onAvatar = onAvatar
+            onAvatar = onAvatar,
         )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            RingkasanCard(detail)
 
-            SectionTitle("Tahapan Pengajuan")
-            Column(Modifier.fillMaxWidth().dtCard(16.dp).padding(16.dp)) {
-                detail.tahapan.forEachIndexed { i, t ->
-                    TahapRow(no = i + 1, tahap = t, isLast = i == detail.tahapan.lastIndex)
+        when {
+            loading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Dt.Blue)
                 }
-                Spacer(Modifier.height(16.dp))
-                Banner(detail.banner)
             }
-
-            SectionTitle("Informasi Pengaju")
-            Column(
-                Modifier.fillMaxWidth().dtCard(16.dp).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                InfoRow("Nama Lengkap", profil.nama)
-                InfoRow("Program Studi", profil.prodi)
-                InfoRow("Jenis Pengembangan", p.kategori)
-                InfoRow("Deskripsi Singkat", p.deskripsi)
+            error != null -> {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(error, color = Dt.Red, fontSize = 14.sp)
+                }
             }
+            submission != null -> {
+                val statusEnum = StatusPengajuan.fromApi(submission.status)
+                val sudahDisetujui = submission.status in listOf("disetujui", "diajukan_ke_fakultas", "selesai")
+                val nominalDisetujui = when {
+                    submission.jumlahDisetujui != null -> submission.jumlahDisetujui.roundToLong()
+                    sudahDisetujui -> submission.jumlahDana.roundToLong()
+                    else -> null
+                }
+                val latestNote = submission.logs
+                    .firstOrNull { it.statusBaru == submission.status && !it.catatanPenolakan.isNullOrBlank() }
+                    ?.catatanPenolakan
 
-            // Pengajuan berstatus Revisi boleh diedit
-            if (detail.status == StatusPengajuan.REVISI) {
-                PrimaryButton("Edit Pengajuan", onClick = onEdit, modifier = Modifier.fillMaxWidth())
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Header kartu
+                    item {
+                        Column(Modifier.fillMaxWidth().dtCard(16.dp).padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.Top) {
+                                Text(
+                                    text = submission.category?.namaKategori ?: "Pengajuan Dana",
+                                    color = Dt.TextMain,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                StatusChip(statusEnum)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Tanggal Pengajuan: ${formatIsoTanggal(submission.createdAt)}",
+                                color = Dt.TextMuted,
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            DtDivider()
+                            Spacer(Modifier.height(14.dp))
+                            Row(Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Nominal Diajukan", color = Dt.TextMuted, fontSize = 12.sp)
+                                    Text(
+                                        submission.jumlahDana.roundToLong().toRupiah(),
+                                        color = Dt.TextMain,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("Nominal Disetujui", color = Dt.TextMuted, fontSize = 12.sp)
+                                    Text(
+                                        nominalDisetujui?.toRupiah() ?: "–",
+                                        color = Dt.TealDark,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Catatan revisi / penolakan
+                    if ((submission.status == "revisi" || submission.status == "ditolak") && !latestNote.isNullOrBlank()) {
+                        val isRevisi = submission.status == "revisi"
+                        item {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .dtCard(
+                                        16.dp,
+                                        color = if (isRevisi) Color(0xFFFFF7ED) else Dt.RedSoft,
+                                        borderColor = if (isRevisi) Color(0xFFFDBA74) else Dt.RedBorder,
+                                    )
+                                    .padding(16.dp)
+                            ) {
+                                Text(
+                                    text = if (isRevisi) "Catatan Revisi" else "Alasan Penolakan",
+                                    color = if (isRevisi) Color(0xFF9A3412) else Dt.Red,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(text = latestNote, color = Dt.TextMain, fontSize = 13.sp)
+                            }
+                        }
+                    }
+
+                    // Tombol Perbaiki jika status revisi
+                    if (submission.status == "revisi") {
+                        item {
+                            PrimaryButton(
+                                text = "Perbaiki Pengajuan (Revisi)",
+                                onClick = onEdit,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    // Informasi Pengaju & Deskripsi
+                    item {
+                        Column(Modifier.fillMaxWidth().dtCard(16.dp).padding(16.dp)) {
+                            Text("Informasi Pengajuan", color = Dt.TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(10.dp))
+                            DetailRow("Nama Pengaju", submission.user?.nama ?: profil.nama)
+                            DetailRow("Program Studi", prodiLabel(submission.user?.prodi ?: profil.prodi))
+                            DetailRow("Deskripsi Singkat", submission.tujuanPenggunaan.ifBlank { "-" })
+                        }
+                    }
+
+                    // Dokumen Lampiran
+                    item {
+                        Column(Modifier.fillMaxWidth().dtCard(16.dp).padding(16.dp)) {
+                            Text("Dokumen Lampiran", color = Dt.TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(10.dp))
+                            if (submission.attachments.isEmpty()) {
+                                Text("Tidak ada dokumen lampiran.", color = Dt.TextMuted, fontSize = 13.sp)
+                            } else {
+                                submission.attachments.forEachIndexed { idx, att ->
+                                    if (idx > 0) DtDivider(Modifier.padding(vertical = 8.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Dt.BlueSoft),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(DtIcons.File, null, tint = Dt.Blue, modifier = Modifier.size(18.dp))
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(att.namaDokumen, color = Dt.TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                "${att.jenisDokumen.uppercase()} · ${formatIsoTanggal(att.createdAt)}",
+                                                color = Dt.TextMuted,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Riwayat Tahapan (Audit Log)
+                    item {
+                        Column(Modifier.fillMaxWidth().dtCard(16.dp).padding(16.dp)) {
+                            Text("Riwayat Tahapan", color = Dt.TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(10.dp))
+                            if (submission.logs.isEmpty()) {
+                                Text("Belum ada catatan tahapan.", color = Dt.TextMuted, fontSize = 13.sp)
+                            } else {
+                                submission.logs.forEachIndexed { idx, log ->
+                                    if (idx > 0) Spacer(Modifier.height(10.dp))
+                                    Row(verticalAlignment = Alignment.Top) {
+                                        Box(
+                                            Modifier
+                                                .padding(top = 4.dp)
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(Dt.Blue)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                StatusPengajuan.fromApi(log.statusBaru).label,
+                                                color = Dt.TextMain,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            val oleh = log.actor?.nama?.let { "Oleh $it · " } ?: ""
+                                            Text(
+                                                "$oleh${formatIsoTanggal(log.createdAt)}",
+                                                color = Dt.TextMuted,
+                                                fontSize = 11.sp
+                                            )
+                                            if (!log.catatanPenolakan.isNullOrBlank()) {
+                                                Text(
+                                                    "Catatan: ${log.catatanPenolakan}",
+                                                    color = Dt.Red,
+                                                    fontSize = 12.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, color = Dt.TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-}
-
-@Composable
-private fun RingkasanCard(detail: DetailPengajuan) {
-    val p = detail.pengajuan
-    Column(Modifier.fillMaxWidth().dtCard(16.dp).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Dt.Blue),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(DtIcons.LayoutGrid, null, tint = Color.White, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                p.judul,
-                color = Dt.TextMain,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        StatusChip(detail.status, label = detail.labelStatus)
-        Spacer(Modifier.height(14.dp))
-        DtDivider()
-        Spacer(Modifier.height(14.dp))
-        Text("Tanggal Pengajuan", color = Dt.TextMuted, fontSize = 12.sp)
-        Text(p.tanggal, color = Dt.TextMain, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(12.dp))
-        Row {
-            Column(Modifier.weight(1f)) {
-                Text("Nominal Diajukan", color = Dt.TextMuted, fontSize = 12.sp)
-                Text(
-                    p.nominalDiajukan.toRupiah(),
-                    color = Dt.TextMain,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Nominal Disetujui", color = Dt.TextMuted, fontSize = 12.sp)
-                Text(
-                    p.nominalDisetujui?.toRupiah() ?: "–",
-                    color = Dt.TextMain,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-        }
-    }
-}
-
-/** Satu baris timeline: lingkaran ikon + garis penghubung di kiri, teks di kanan. */
-@Composable
-private fun TahapRow(no: Int, tahap: Tahap, isLast: Boolean) {
-    val (bg, fg, icon) = when (tahap.status) {
-        TahapStatus.SELESAI -> Triple(Dt.TealSoft, Dt.TealDark, DtIcons.Check)
-        TahapStatus.PROSES -> Triple(Dt.AmberSoft, Dt.AmberDark, DtIcons.Clock)
-        TahapStatus.REVISI -> Triple(Dt.OrangeSoft, Dt.OrangeDark, DtIcons.TriangleAlert)
-        TahapStatus.DITOLAK -> Triple(Color(0xFFFECACA), Dt.Red, DtIcons.CircleAlert)
-        TahapStatus.TERKUNCI -> Triple(Dt.Locked, Dt.TextMuted, DtIcons.Lock)
-        TahapStatus.DIAJUKAN -> Triple(Dt.BlueSoft, Dt.Blue, DtIcons.Upload)
-    }
-
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(32.dp).clip(CircleShape).background(bg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))
-            }
-            if (!isLast) {
-                Box(
-                    Modifier
-                        .padding(vertical = 4.dp)
-                        .width(2.dp)
-                        .weight(1f)
-                        .background(Dt.Border)
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(bottom = if (isLast) 0.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                "$no. ${tahap.judul}",
-                color = Dt.TextMain,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-            if (tahap.status == TahapStatus.TERKUNCI) {
-                Text("Belum diproses", color = Dt.TextMuted, fontSize = 12.sp)
-            } else {
-                tahap.waktu?.let { Text(it, color = Dt.TextMuted, fontSize = 12.sp) }
-                tahap.oleh?.let { Text("Oleh $it", color = Dt.TextMuted, fontSize = 12.sp) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Banner(info: BannerInfo) {
-    val (bg, fg) = when (info.tipe) {
-        BannerTipe.INFO -> Dt.BlueSoft to Dt.BlueDark
-        BannerTipe.PERINGATAN -> Dt.OrangeBannerBg to Dt.OrangeBannerText
-        BannerTipe.GAGAL -> Dt.RedSoft to Dt.RedBannerText
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .padding(12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Icon(DtIcons.Info, null, tint = fg, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(info.teks, color = fg, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+private fun DetailRow(label: String, value: String) {
+    Column(Modifier.padding(vertical = 4.dp)) {
         Text(label, color = Dt.TextMuted, fontSize = 12.sp)
-        Text(value, color = Dt.TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(value, color = Dt.TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
-}
-
-@Preview(showBackground = true, widthDp = 412, heightDp = 1100, name = "Diperiksa Sekretaris")
-@Composable
-private fun DetailSekretarisPreview() {
-    FakeData.detail(1, DetailVarian.SEKRETARIS)?.let { DetailPengajuanScreen(it) }
-}
-
-@Preview(showBackground = true, widthDp = 412, heightDp = 1100, name = "Revisi")
-@Composable
-private fun DetailRevisiPreview() {
-    FakeData.detail(1, DetailVarian.REVISI)?.let { DetailPengajuanScreen(it) }
-}
-
-@Preview(showBackground = true, widthDp = 412, heightDp = 1100, name = "Ditolak")
-@Composable
-private fun DetailDitolakPreview() {
-    FakeData.detail(1, DetailVarian.DITOLAK)?.let { DetailPengajuanScreen(it) }
-}
-
-@Preview(showBackground = true, widthDp = 412, heightDp = 1100, name = "Selesai")
-@Composable
-private fun DetailSelesaiPreview() {
-    FakeData.detail(1, DetailVarian.SELESAI)?.let { DetailPengajuanScreen(it) }
 }

@@ -18,16 +18,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.sipengembangandiridtedi.data.local.SessionManager
+import com.example.sipengembangandiridtedi.data.remote.ApiClient
+import com.example.sipengembangandiridtedi.data.remote.LoginRequest
 import com.example.sipengembangandiridtedi.ui.components.AppTextField
 import com.example.sipengembangandiridtedi.ui.components.AuthCard
 import com.example.sipengembangandiridtedi.ui.components.AuthHeader
@@ -37,10 +42,13 @@ import com.example.sipengembangandiridtedi.ui.components.PrimaryButton
 import com.example.sipengembangandiridtedi.ui.theme.AppTheme
 import com.example.sipengembangandiridtedi.ui.theme.BlueDark
 import com.example.sipengembangandiridtedi.ui.theme.DividerGray
+import com.example.sipengembangandiridtedi.ui.theme.ErrorRed
 import com.example.sipengembangandiridtedi.ui.theme.TextSecondary
 import com.example.sipengembangandiridtedi.util.MIN_PASSWORD
 import com.example.sipengembangandiridtedi.util.isValidEmail
 import com.example.sipengembangandiridtedi.util.isValidPassword
+import com.example.sipengembangandiridtedi.util.prodiLabel
+import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
@@ -49,10 +57,15 @@ fun LoginScreen(
     onForgot: () -> Unit,
     onSuccess: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var emailError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
+    var serverError by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
 
     AuthScaffold(onBack = onBack) {
         AuthCard {
@@ -77,12 +90,18 @@ fun LoginScreen(
 
                 Spacer(Modifier.height(20.dp))
 
+                serverError?.let {
+                    Text(text = it, color = ErrorRed, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                }
+
                 AppTextField(
                     label = "Email",
                     value = email,
                     onValueChange = {
                         email = it
                         emailError = null
+                        serverError = null
                     },
                     placeholder = "nama@ugm.ac.id",
                     required = true,
@@ -98,6 +117,7 @@ fun LoginScreen(
                     onValueChange = {
                         password = it
                         passwordError = null
+                        serverError = null
                     },
                     placeholder = "Kata sandi minimal $MIN_PASSWORD karakter",
                     required = true,
@@ -116,12 +136,41 @@ fun LoginScreen(
                 Spacer(Modifier.height(20.dp))
 
                 PrimaryButton(
-                    text = "Masuk",
+                    text = if (loading) "Memproses..." else "Masuk",
+                    enabled = !loading,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         emailError = if (isValidEmail(email)) null else "Masukkan email yang valid."
                         passwordError = if (isValidPassword(password)) null else "Kata sandi minimal $MIN_PASSWORD karakter."
-                        if (emailError == null && passwordError == null) onSuccess()
+                        if (emailError != null || passwordError != null) return@PrimaryButton
+
+                        loading = true
+                        serverError = null
+                        scope.launch {
+                            try {
+                                val res = ApiClient.getService(context).login(
+                                    LoginRequest(email = email.trim(), password = password)
+                                )
+                                val role = res.user.role ?: "dosen"
+                                if (!role.equals("dosen", ignoreCase = true)) {
+                                    serverError = "Aplikasi mobile saat ini khusus untuk akun Dosen."
+                                } else {
+                                    SessionManager(context).saveSession(
+                                        token = res.token,
+                                        userId = res.user.id,
+                                        nama = res.user.nama,
+                                        email = res.user.email,
+                                        prodi = prodiLabel(res.user.prodi),
+                                        role = "Dosen",
+                                    )
+                                    onSuccess()
+                                }
+                            } catch (e: Exception) {
+                                serverError = ApiClient.parseError(e)
+                            } finally {
+                                loading = false
+                            }
+                        }
                     },
                 )
 

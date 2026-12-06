@@ -46,11 +46,14 @@ private const val SEMUA_STATUS = "Semua Status"
 @Composable
 fun RiwayatScreen(
     profil: Profil = FakeData.profil,
-    data: List<Pengajuan> = FakeData.riwayat,   // TODO API: GET /api/submissions
-    notifCount: Int = FakeData.notifBelumDibaca,
+    data: List<Pengajuan> = emptyList(),
+    kategoriOptions: List<String> = FakeData.jenisKegiatan.map { it.nama },
+    loading: Boolean = false,
+    error: String? = null,
+    notifCount: Int = 0,
     onBell: () -> Unit = {},
     onAvatar: () -> Unit = {},
-    onDetail: (Int) -> Unit = {}
+    onDetail: (Int) -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var jenis by remember { mutableStateOf(SEMUA_JENIS) }
@@ -59,10 +62,10 @@ fun RiwayatScreen(
     val hasil = data.filter { p ->
         val digits = query.filter { it.isDigit() }
         val cocokQuery = query.isBlank() ||
-                p.judul.contains(query, ignoreCase = true) ||
-                p.tanggal.contains(query, ignoreCase = true) ||
-                (digits.isNotEmpty() && p.nominalDiajukan.toString().contains(digits))
-        val cocokJenis = jenis == SEMUA_JENIS || p.kategori == jenis
+            p.judul.contains(query, ignoreCase = true) ||
+            p.tanggal.contains(query, ignoreCase = true) ||
+            (digits.isNotEmpty() && p.nominalDiajukan.toString().contains(digits))
+        val cocokJenis = jenis == SEMUA_JENIS || p.kategori.equals(jenis, ignoreCase = true)
         val cocokStatus = status == SEMUA_STATUS || p.status.label == status
         cocokQuery && cocokJenis && cocokStatus
     }
@@ -95,13 +98,13 @@ fun RiwayatScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterPill(
                         selected = jenis,
-                        options = listOf(SEMUA_JENIS) + FakeData.jenisKegiatan.map { it.nama },
+                        options = listOf(SEMUA_JENIS) + kategoriOptions,
                         onSelect = { jenis = it },
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     FilterPill(
                         selected = status,
-                        options = listOf(SEMUA_STATUS) + StatusPengajuan.values().map { it.label },
+                        options = listOf(SEMUA_STATUS) + StatusPengajuan.entries.map { it.label },
                         onSelect = { status = it },
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -114,8 +117,24 @@ fun RiwayatScreen(
                     CountBadge("${hasil.size} pengajuan")
                 }
             }
-            items(hasil, key = { it.id }) { p ->
-                RiwayatCard(p) { onDetail(p.id) }
+            when {
+                loading -> item {
+                    Text("Memuat riwayat pengajuan...", color = Dt.TextMuted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+                }
+                error != null -> item {
+                    Text(error, color = Dt.Red, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                }
+                hasil.isEmpty() -> item {
+                    Column(
+                        Modifier.fillMaxWidth().dtCard(16.dp).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Belum ada riwayat pengajuan.", color = Dt.TextMuted, fontSize = 13.sp)
+                    }
+                }
+                else -> items(hasil, key = { it.id }) { p ->
+                    RiwayatCard(p) { onDetail(p.id) }
+                }
             }
         }
     }
@@ -163,5 +182,5 @@ private fun RiwayatCard(p: Pengajuan, onDetail: () -> Unit) {
 @Preview(showBackground = true, widthDp = 412, heightDp = 915)
 @Composable
 private fun RiwayatPreview() {
-    RiwayatScreen()
+    RiwayatScreen(data = FakeData.riwayat)
 }
