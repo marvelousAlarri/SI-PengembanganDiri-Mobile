@@ -61,7 +61,11 @@ fun DtDivider(modifier: Modifier = Modifier, color: Color = Dt.Border) {
 
 /** Pil status: Diperiksa (kuning), Disetujui (hijau), Diajukan (biru), Ditolak (merah), dst. */
 @Composable
-fun StatusChip(status: StatusPengajuan, modifier: Modifier = Modifier) {
+fun StatusChip(
+    status: StatusPengajuan,
+    label: String? = null,
+    modifier: Modifier = Modifier
+) {
     val (bg, fg) = when (status) {
         StatusPengajuan.DIPERIKSA -> Color(0xFFFDE68A) to Color(0xFF1F2937)
         StatusPengajuan.DISETUJUI -> Color(0xFFBBF7D0) to Color(0xFF14532D)
@@ -71,7 +75,7 @@ fun StatusChip(status: StatusPengajuan, modifier: Modifier = Modifier) {
         StatusPengajuan.SELESAI -> Color(0xFFA7F3D0) to Color(0xFF065F46)  // asumsi warna
     }
     Text(
-        text = status.label,
+        text = label ?: status.label,
         color = fg,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
