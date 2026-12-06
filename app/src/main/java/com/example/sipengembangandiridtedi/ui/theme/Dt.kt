@@ -24,4 +24,16 @@ object Dt {
     val Red = Color(0xFFDC2626)
     val RedSoft = Color(0xFFFEF2F2)
     val RedBorder = Color(0xFFFCA5A5)
+
+    // Warna ikon tahapan & notifikasi
+    val AmberSoft = Color(0xFFFDE68A)
+    val AmberDark = Color(0xFF854D0E)
+    val OrangeSoft = Color(0xFFFED7AA)
+    val OrangeDark = Color(0xFFC2410C)
+    val Locked = Color(0xFFE2E8F0)
+
+    // Banner informasi pada Detail Pengajuan
+    val OrangeBannerBg = Color(0xFFFFF4E8)
+    val OrangeBannerText = Color(0xFF9A3412)
+    val RedBannerText = Color(0xFF991B1B)
 }
