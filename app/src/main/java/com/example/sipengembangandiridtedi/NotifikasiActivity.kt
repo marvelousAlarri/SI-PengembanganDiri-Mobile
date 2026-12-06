@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.example.sipengembangandiridtedi.data.NotifTipe
 import com.example.sipengembangandiridtedi.data.Notifikasi
 import com.example.sipengembangandiridtedi.data.Profil
 import com.example.sipengembangandiridtedi.data.local.SessionManager
@@ -70,11 +71,19 @@ class NotifikasiActivity : ComponentActivity() {
                 daftar.clear()
                 daftar.addAll(
                     res.data.data.map { n ->
+                        val teks = "${n.judul} ${n.pesan}".lowercase()
+                        val tipe = when {
+                            "revisi" in teks || "perbaikan" in teks || "ditolak" in teks -> NotifTipe.REVISI
+                            "disetujui" in teks || "dicairkan" in teks || "selesai" in teks -> NotifTipe.DISETUJUI
+                            else -> NotifTipe.DIPERIKSA
+                        }
                         Notifikasi(
                             id = n.id,
                             judul = n.judul,
                             pesan = n.pesan,
                             waktu = n.tanggal ?: n.waktuLalu ?: "",
+                            kelompok = "Terbaru",
+                            tipe = tipe,
                             dibaca = n.isRead,
                             pengajuanId = n.submissionId,
                         )
