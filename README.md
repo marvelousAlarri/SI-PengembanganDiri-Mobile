@@ -78,6 +78,11 @@ Seluruh `Activity` terdaftar pada `app/src/main/AndroidManifest.xml`:
      const val BASE_URL = "http://10.0.2.2:8000/api/"
      ```
    - Untuk **Perangkat Android Fisik** (pastikan berada di Wi-Fi yang sama dengan laptop):
+     - Buka Command Prompt (CMD) dan ketik kode ini:
+     ```CMD
+     ipconfig
+     ```
+     - Cari dan copy alamat IPv4 Address, dan ganti kode `BASE_URL` nya menjadi:
      ```kotlin
      const val BASE_URL = "http://<IPv4-Laptop>:8000/api/"
      ```
