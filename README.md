@@ -129,3 +129,6 @@ app/src/main/java/com/example/sipengembangandiridtedi/
     ├── Format.kt
     └── Validators.kt
 ```
+
+## Download APK
+Unduh installer APK versi terbaru di halaman [Releases](https://github.com/marvelousAlarri/SI-PengembanganDiri-Mobile/releases/latest).
